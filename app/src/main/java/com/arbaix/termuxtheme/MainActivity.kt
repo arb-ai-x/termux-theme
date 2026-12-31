@@ -13,6 +13,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Button
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -23,13 +24,14 @@ private data class Theme(
     val background: String,
     val foreground: String,
     val cursor: String,
+    val accent: String,
     val colors: List<String>,
 )
 
 class MainActivity : Activity() {
     private val themes = listOf(
         Theme(
-            "ليلي", "#11111B", "#CDD6F4", "#F5C2E7",
+            "ليلي", "#11111B", "#CDD6F4", "#F5C2E7", "#7C5CFC",
             listOf(
                 "#45475A", "#F38BA8", "#A6E3A1", "#F9E2AF",
                 "#89B4FA", "#F5C2E7", "#94E2D5", "#BAC2DE",
@@ -38,7 +40,7 @@ class MainActivity : Activity() {
             ),
         ),
         Theme(
-            "محيط", "#0B1D2A", "#D9F0FF", "#63D6C5",
+            "محيط", "#0B1D2A", "#D9F0FF", "#63D6C5", "#19A7A0",
             listOf(
                 "#193549", "#FF5874", "#A2E57B", "#FFD166",
                 "#5CC8FF", "#DDA0DD", "#63D6C5", "#D9F0FF",
@@ -47,7 +49,7 @@ class MainActivity : Activity() {
             ),
         ),
         Theme(
-            "غروب", "#20121E", "#F5DDEB", "#FFB86C",
+            "غروب", "#20121E", "#F5DDEB", "#FFB86C", "#D87935",
             listOf(
                 "#4B3447", "#FF6B81", "#A8D672", "#FFD166",
                 "#7AA2F7", "#DDA0DD", "#72D6C9", "#E7C7D9",
@@ -56,7 +58,7 @@ class MainActivity : Activity() {
             ),
         ),
         Theme(
-            "نعناع", "#10221E", "#D6F5E9", "#8FE3B0",
+            "نعناع", "#10221E", "#D6F5E9", "#8FE3B0", "#218C69",
             listOf(
                 "#354F45", "#FF7B83", "#8FE3B0", "#E9D985",
                 "#79C9C1", "#C7A3E6", "#73D6C2", "#D6F5E9",
@@ -64,16 +66,36 @@ class MainActivity : Activity() {
                 "#91D9D2", "#D4B7EB", "#8BE2CE", "#F4FFF9",
             ),
         ),
+        Theme(
+            "هكر أحمر", "#120A0A", "#F5EAEA", "#FF3333", "#D62828",
+            listOf(
+                "#503333", "#FF3333", "#72D572", "#E8C547",
+                "#5CA9FF", "#D879D8", "#45D6B0", "#F5EAEA",
+                "#704848", "#FF5C5C", "#91E391", "#F2D66D",
+                "#80B9FF", "#E69BE6", "#67E5C2", "#FFFFFF",
+            ),
+        ),
     )
 
     private lateinit var preview: LinearLayout
     private lateinit var themeButtons: List<Button>
+    private lateinit var saveButton: Button
+    private lateinit var favoritesSection: LinearLayout
+    private lateinit var favoritesRow: LinearLayout
+    private var favoriteThemeIndexes = mutableSetOf<Int>()
     private var selectedThemeIndex = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = Color.rgb(17, 17, 27)
         window.navigationBarColor = Color.rgb(17, 17, 27)
+        val preferences = getSharedPreferences("theme_preferences", Context.MODE_PRIVATE)
+        favoriteThemeIndexes = preferences.getStringSet("favorites", emptySet())
+            .orEmpty()
+            .mapNotNull(String::toIntOrNull)
+            .filter { it in themes.indices }
+            .toMutableSet()
+        selectedThemeIndex = preferences.getInt("selected_theme", 0).coerceIn(themes.indices)
         buildScreen()
     }
 
@@ -104,19 +126,36 @@ class MainActivity : Activity() {
                 isAllCaps = false
                 textSize = 14f
                 setTextColor(Color.WHITE)
-                background = rounded(theme.background, dp(16))
+                background = rounded(theme.accent, dp(16))
                 setPadding(dp(10), 0, dp(10), 0)
-                minWidth = 0
+                minWidth = dp(100)
                 minHeight = dp(44)
                 stateListAnimator = null
                 setOnClickListener { selectTheme(index) }
-                choices.addView(this, LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                choices.addView(this, LinearLayout.LayoutParams(dp(108), dp(44)).apply {
                     marginStart = dp(4)
                     marginEnd = dp(4)
                 })
             }
         }
-        page.addView(choices, marginTop(10))
+        page.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(choices)
+        }, marginTop(10))
+
+        favoritesSection = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        favoritesSection.addView(sectionTitle("المفضّلة", 22))
+        favoritesRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        favoritesSection.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(favoritesRow)
+        }, marginTop(8))
+        page.addView(favoritesSection)
 
         preview = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -135,6 +174,15 @@ class MainActivity : Activity() {
         )
         page.addView(hint)
 
+        saveButton = Button(this).apply {
+            isAllCaps = false
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setPadding(dp(12), 0, dp(12), 0)
+            setOnClickListener { toggleFavorite() }
+        }
+        page.addView(saveButton, marginTop(18).apply { height = dp(48) })
+
         val applyButton = Button(this).apply {
             text = "نسخ أمر التطبيق"
             isAllCaps = false
@@ -144,22 +192,27 @@ class MainActivity : Activity() {
             setPadding(dp(12), 0, dp(12), 0)
             setOnClickListener { copyApplyCommand() }
         }
-        page.addView(applyButton, marginTop(20).apply { height = dp(54) })
+        page.addView(applyButton, marginTop(10).apply { height = dp(54) })
 
         setContentView(scroll)
-        selectTheme(0, animate = false)
+        selectTheme(selectedThemeIndex, animate = false)
+        renderFavorites()
     }
 
     private fun selectTheme(index: Int, animate: Boolean = true) {
         selectedThemeIndex = index
         val theme = themes[index]
+        getSharedPreferences("theme_preferences", Context.MODE_PRIVATE)
+            .edit()
+            .putInt("selected_theme", index)
+            .apply()
         themeButtons.forEachIndexed { buttonIndex, button ->
-            button.background = rounded(
-                if (buttonIndex == index) "#7C5CFC" else themes[buttonIndex].background,
-                dp(16),
-            )
-            button.alpha = if (buttonIndex == index) 1f else 0.72f
+            button.background = rounded(themes[buttonIndex].accent, dp(16))
+            button.alpha = if (buttonIndex == index) 1f else 0.55f
         }
+        saveButton.background = rounded(theme.accent, dp(14))
+        saveButton.text = if (index in favoriteThemeIndexes) "★ محفوظ في المفضّلة" else "☆ احفظ الثيم"
+        renderFavorites()
 
         if (animate && ::preview.isInitialized) {
             preview.animate().cancel()
@@ -183,6 +236,41 @@ class MainActivity : Activity() {
         } else {
             renderPreview(theme)
         }
+    }
+
+    private fun toggleFavorite() {
+        if (!favoriteThemeIndexes.add(selectedThemeIndex)) {
+            favoriteThemeIndexes.remove(selectedThemeIndex)
+        }
+        getSharedPreferences("theme_preferences", Context.MODE_PRIVATE)
+            .edit()
+            .putStringSet("favorites", favoriteThemeIndexes.map(Int::toString).toSet())
+            .apply()
+        selectTheme(selectedThemeIndex, animate = false)
+        Toast.makeText(
+            this,
+            if (selectedThemeIndex in favoriteThemeIndexes) "تم حفظ الثيم" else "تمت إزالة الثيم من المفضّلة",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    private fun renderFavorites() {
+        if (!::favoritesSection.isInitialized) return
+        favoritesRow.removeAllViews()
+        favoriteThemeIndexes.sorted().forEach { index ->
+            val theme = themes[index]
+            favoritesRow.addView(Button(this).apply {
+                text = theme.name
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = rounded(theme.accent, dp(14))
+                setOnClickListener { selectTheme(index) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)).apply {
+                marginStart = dp(4)
+                marginEnd = dp(4)
+            })
+        }
+        favoritesSection.visibility = if (favoriteThemeIndexes.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun renderPreview(theme: Theme) {
